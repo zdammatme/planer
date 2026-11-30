@@ -1841,7 +1841,6 @@ function viewSettings(){
     <div class="row"><span>Godzin w dzień nauki</span>
       <div class="stepper"><button data-hpd="-0.5" aria-label="Mniej">−</button><output class="num">${fmtH(s.hpd)}</output><button data-hpd="0.5" aria-label="Więcej">+</button></div></div>
     <p class="hint">${studyDaysUntil(sid)} dni nauki do ${longDate(parse(s.deadline))}, do zrobienia ${fmtH(T.rem)}. Inny przedmiot ustawisz przyciskiem u góry.</p></section>
-  ${calendarCard()}
   ${extraSettings()}
   <section class="card"><div class="row"><h3 style="font-size:16px">Kopia zapasowa</h3><span class="sync" id="sync">${syncHtml()}</span></div>
     <div class="mini"><button class="btn ghost" data-dl>Pobierz kopię</button><label class="btn ghost filebtn" for="importFile">Wczytaj kopię</label><input type="file" id="importFile" accept=".json,application/json,text/plain" hidden>
