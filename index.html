@@ -1309,14 +1309,14 @@ const plural=(n,one,few,many)=>n===1?one:(n%10>=2&&n%10<=4&&(n%100<10||n%100>=20
 /* --- powtórki i oceny --- */
 const REV_INT=[3,7,30],REV_MIN=10;
 const canReview=sid=>!isTasks(sid);
-function onTicked(k){const r=TIDX[k];if(!r||!canReview(r.sid)||r.u.mm)return;state.rev[k]={lvl:0,due:iso(addDays(todayD(),REV_INT[0]))}}
+function onTicked(k){}
 function onUnticked(k){delete state.rev[k];delete state.rate[k]}
 function setRate(k,v){state.rate[k]=v;const r=state.rev[k];
   if(v==="weak"){if(r){r.due=iso(addDays(todayD(),2));r.lvl=Math.max(0,r.lvl-1)}else state.rev[k]={lvl:0,due:iso(addDays(todayD(),2))}}}
 function reviewAction(k,ok){const r=state.rev[k];if(!r)return;
   if(ok){state.rate[k]="ok";r.lvl++;if(r.lvl>=REV_INT.length){delete state.rev[k];return"mastered"}r.due=iso(addDays(todayD(),REV_INT[r.lvl]))}
   else{state.rate[k]="weak";r.lvl=Math.max(0,r.lvl-1);r.due=iso(addDays(todayD(),2))}}
-function dueReviews(){const tk=iso(todayD());
+function dueReviews(){return[];const tk=iso(todayD());
   return Object.entries(state.rev).filter(([k,r])=>r.due<=tk&&TIDX[k]&&state.enabled[TIDX[k].sid]&&state.done[k]).map(([k,r])=>({k,r,...TIDX[k]})).sort((a,b)=>a.r.due<b.r.due?-1:1)}
 function weakTopics(sid){return Object.entries(state.rate).filter(([k,v])=>v==="weak"&&TIDX[k]&&TIDX[k].sid===sid&&state.done[k]).map(([k])=>({k,...TIDX[k]}))}
 function addGroupToReviews(sid,n){let c=0;const tk=iso(todayD());
@@ -1409,7 +1409,7 @@ function viewResults(){const S=subj(),sid=S.id==="zad"?"mat":S.id,SS=SUB(sid);
   ${top.length?`<section class="card subj-${sid}"><h3 style="font-size:16px">Najczęściej tracisz punkty</h3>
     ${top.map(([n,c])=>{const tasks=(sid==="mat"&&state.enabled.zad)?(MATH_TO_TASKS[n]||[]):[];
       return `<div class="wrow"><span><b>${esc(gname(n))}</b><small>${c} ${plural(c,"arkusz","arkusze","arkuszy")}</small></span>
-      ${tasks.length?`<button class="btn ghost" data-unit="${tasks[0]}">Poćwicz zadania</button>`:`<button class="btn ghost" data-exrev="${sid}|${n}">Do powtórek</button>`}</div>`}).join("")}</section>`:""}
+      ${tasks.length?`<button class="btn ghost" data-unit="${tasks[0]}">Poćwicz zadania</button>`:`<button class="btn ghost" data-exrev="${sid}|${n}">Do dopracowania</button>`}</div>`}).join("")}</section>`:""}
   ${list.length?`<section class="card"><h3 style="font-size:16px">Historia</h3>${list.slice().reverse().map(e=>`<div class="wrow"><span><b class="num">${e.pct}%</b> ${esc(e.name||"Arkusz")}<small>${longDate(parse(e.date))}${(e.weak||[]).length?` · słabo: ${e.weak.map(n=>esc(gname(n))).join(", ")}`:""}</small></span>
     ${examDel===e.id?`<button class="btn danger" data-exdel-yes="${e.id}">Usuń</button>`:`<button class="link" data-exdel="${e.id}">Usuń</button>`}</div>`).join("")}</section>`:""}`}
 
@@ -1814,7 +1814,7 @@ function viewUnits(){
   const split=groups.filter(g=>g.units.filter(u=>!u.mm).length>1).length;
   const WK=weakTopics(S.id);
   return `${header("Działy")}
-  ${WK.length?`<section class="card weakcard subj-${S.id}"><h3 style="font-size:16px">Do dopracowania</h3><p class="hint">Tematy oznaczone jako „słabo”. Wracają częściej w powtórkach.</p>
+  ${WK.length?`<section class="card weakcard subj-${S.id}"><h3 style="font-size:16px">Do dopracowania</h3><p class="hint">Tematy oznaczone jako „słabo”.</p>
     ${WK.slice(0,8).map(x=>`<button class="wrow wbtn" data-unit="${x.u.id}"><span><b>${esc(tText(x.u.t[x.i]))}</b><small>${esc(x.u.name)}</small></span><span class="weak">słabo</span></button>`).join("")}${WK.length>8?`<p class="hint">i ${WK.length-8} więcej</p>`:""}</section>`:""}
   <p class="hint">${esc(S.name)}: ${groups.length} działów · ${S.units.filter(u=>!u.mm).reduce((a,u)=>a+u.t.length,0)} ${noun(S.id)}${S.units.some(u=>u.mm)?` + ${S.units.filter(u=>u.mm).length} mini matur`:""} · ${fmtH(T.tot)} łącznie.${split?` Duże działy są podzielone na części, żeby łatwiej je planować.`:""} Kliknij dział, żeby odhaczać ${isTasks(S.id)?"zadania":"tematy"} i zmieniać czas.</p>
   <div class="units">${groups.map(g=>{
@@ -1866,7 +1866,7 @@ function renderSheet(){
    <div class="topics">${u.t.map((t,i)=>{const dd=state.done[tid(u,i)];
      const k=tid(u,i),rt=state.rate[k],rv=state.rev[k];
      return `<div class="topic ${dd===today?"today-pick":""}"><button class="tick" role="checkbox" aria-checked="${!!dd}" data-topic="${i}">
-      <span class="box">${CHECK}</span><span class="tx">${u.w?"":`${i+1}. `}${esc(tText(t))}${isR(t)?' <span class="rtag">rozszerzenie</span>':""}${dd?`<small>Zrobione ${dd===today?"dziś":longDate(parse(dd))}${rv?` · powtórka ${rv.due<=iso(todayD())?"dziś":longDate(parse(rv.due))}`:dd&&canReview(s.id)&&!rv?" · opanowane":""}</small>`:""}</span></button>
+      <span class="box">${CHECK}</span><span class="tx">${u.w?"":`${i+1}. `}${esc(tText(t))}${isR(t)?' <span class="rtag">rozszerzenie</span>':""}${dd?`<small>Zrobione ${dd===today?"dziś":longDate(parse(dd))}</small>`:""}</span></button>
       ${dd&&canReview(s.id)?`<div class="rate"><button data-rate="${i}" data-v="ok" aria-pressed="${rt==="ok"}">Umiem</button><button data-rate="${i}" data-v="weak" aria-pressed="${rt==="weak"}">Słabo</button></div>`:""}</div>`}).join("")}</div>
    <div class="btns"><button class="btn ghost" data-all="${d===n?"0":"1"}">${d===n?"Odznacz wszystkie":"Zaznacz wszystkie"}</button></div></div>`;
   sh.hidden=false;sh.scrollTop=y;document.body.style.overflow="hidden";
@@ -1930,7 +1930,7 @@ document.addEventListener("click",async e=>{
     examDraft={weak:[]};commit();toast("Zapisano wynik");return}
   if(b.dataset.exdel){examDel=b.dataset.exdel;render();return}
   if(b.dataset.exdelYes){state.exams=state.exams.filter(e=>e.id!==b.dataset.exdelYes);examDel=null;commit();return}
-  if(b.dataset.exrev){const[sid,n]=b.dataset.exrev.split("|");const c=addGroupToReviews(sid,n);commit();toast(c?`Dodano ${c} ${plural(c,"temat","tematy","tematów")} do dzisiejszych powtórek`:"W tym dziale nie masz jeszcze przerobionych tematów");return}
+  if(b.dataset.exrev){const[sid,n]=b.dataset.exrev.split("|");const c=addGroupToReviews(sid,n);commit();toast(c?`Dodano ${c} ${plural(c,"temat","tematy","tematów")} do listy „Do dopracowania” w Działach`:"W tym dziale nie masz jeszcze przerobionych tematów");return}
   if(b.hasAttribute("data-cal")){addToCalendar();return}
   if(b.dataset.onbOn){onb.on[b.dataset.onbOn]=!onb.on[b.dataset.onbOn];renderOnboarding();return}
   if(b.hasAttribute("data-onb-next")){onb.step++;renderOnboarding();$("#onb").scrollTop=0;return}
