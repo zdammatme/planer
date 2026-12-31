@@ -345,6 +345,10 @@ input[type=time]{width:auto}
 :root[data-theme="dark"] .plot{background:linear-gradient(180deg,#1E3324,#17291C);border-color:#2A4430}
 :root[data-theme="dark"] .plot-empty{color:#9CC59E}
 .tabbar button{font-size:10.5px}
+.split{display:flex;flex-direction:column;gap:6px}
+.split div{display:flex;align-items:center;gap:8px;font-size:14px}
+.split i{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.split span{flex:1}
 .collhead{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;background:none;border:0;padding:0;text-align:left}
 .collhead span:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}
 .collhead small{color:var(--muted);font-size:13px}
@@ -1194,7 +1198,17 @@ async function push(){if(!ref)return;try{await ref.set(clone(state));syncState="
 /* ======================= MODEL ======================= */
 const SUB=id=>SUBJECTS.find(s=>s.id===id);
 const subj=()=>(state.enabled[state.subject]&&SUB(state.subject))||ACTIVE()[0]||SUBJECTS[0];
-const cfg=sid=>state.settings[sid];
+/* --- wspólny plan: te same dni dla wszystkich, czas dzielony wg tego, ile zostało --- */
+let autoCache={k:null,w:{}};
+function autoDays(sid){const a=state.auto,dl=parse(state.settings[sid].deadline),st=state.settings[sid].start;let n=0,d=todayD();if(st&&parse(st)>d)d=parse(st);
+  for(;d<=dl;d=addDays(d,1))if(a.days.includes(d.getDay())&&!state.skip.includes(iso(d)))n++;return n}
+function autoInfo(){const a=state.auto;const k=[state.updatedAt,iso(todayD()),JSON.stringify(state.enabled),JSON.stringify(a),JSON.stringify(state.hours),state.mm].join("|");
+  if(autoCache.k===k)return autoCache;const subs=SUBJECTS.filter(s=>state.enabled[s.id]);const need={};let sum=0;
+  for(const s of subs){const r=totals(s.id).rem,dd=Math.max(1,autoDays(s.id));need[s.id]=r>1e-6?r/dd:0;sum+=need[s.id]}
+  const w={};for(const s of subs){w[s.id]=sum>0?need[s.id]/sum:1/subs.length}
+  autoCache={k,w,need,sum};return autoCache}
+function autoHpd(sid){const I=autoInfo(),x=(I.w[sid]||0)*state.auto.hpd;return x<=0?0:Math.max(.25,Math.round(x*4)/4)}
+const cfg=sid=>{const s=state.settings[sid];if(!(state.auto&&state.auto.on))return s;return Object.assign({},s,{days:state.auto.days,hpd:autoHpd(sid)})};
 const uHours=u=>state.hours[u.id]??u.h;
 const tid=(u,i)=>u.tids?u.tids[i]:`${u.id}.${i+1}`;
 const isR=t=>t.startsWith("R:");
@@ -1824,6 +1838,17 @@ function viewUnits(){
       ${g.units.map(u=>unitRow(u,S.id,!u.mm&&g.units.filter(x=>!x.mm).length===1)).join("")}</section>`}).join("")}</div>`}
 
 function extraSettings(){return ""}
+const AUTO=()=>!!(state.auto&&state.auto.on);
+function autoNeed(){const subs=ACTIVE();let n=0;const old=state.auto;for(const s of subs){const r=totals(s.id).rem,dd=Math.max(1,autoDays(s.id));n+=r/dd}return n}
+function autoCard(){const order=[1,2,3,4,5,6,0];
+  if(!AUTO())return`<section class="card"><button class="srow" role="switch" aria-pressed="false" data-auto><span>Wspólny plan dla wszystkich przedmiotów<small>Te same dni nauki dla wszystkich, a czas każdego dnia dzieli się po równo według tego, ile zostało. Wszystko kończysz razem w terminie.</small></span><span class="sw"></span></button></section>`;
+  const a=state.auto,need=autoNeed(),needR=Math.ceil(need*2)/2,ok=a.hpd+1e-6>=need;
+  return`<section class="card"><button class="srow" role="switch" aria-pressed="true" data-auto><span>Wspólny plan dla wszystkich przedmiotów<small>Każdy dzień nauki dzieli się między przedmioty według tego, ile im zostało.</small></span><span class="sw"></span></button>
+    <div class="days">${order.map(d=>`<button data-aday="${d}" aria-pressed="${a.days.includes(d)}">${DSHORT[d]}</button>`).join("")}</div>
+    <div class="row"><span>Godzin dziennie łącznie</span><div class="stepper"><button data-ahpd="-0.5" aria-label="Mniej">−</button><output class="num">${fmtH(a.hpd)}</output><button data-ahpd="0.5" aria-label="Więcej">+</button></div></div>
+    <div class="split">${ACTIVE().map(s=>`<div class="subj-${s.id}"><i></i><span>${esc(s.short)}</span><b class="num">${fmtH(autoHpd(s.id))}</b></div>`).join("")}</div>
+    <div class="status ${ok?"ok":"warn"}" style="padding:12px"><div class="ico">${ok?"✓":"!"}</div><div><p>${ok?`Zdążysz ze wszystkim. Potrzeba ${fmtH(Math.ceil(need*4)/4)} dziennie, masz ${fmtH(a.hpd)}.`:`Żeby zdążyć ze wszystkim w terminie, potrzeba <b>${fmtH(needR)}</b> dziennie w wybrane dni.`}</p>
+    ${ok?"":`<button class="btn" style="margin-top:8px" data-ahpd-set="${needR}">Ustaw ${fmtH(needR)} dziennie</button>`}</div></div></section>`}
 function viewSettings(){
   const S=subj(),sid=S.id,s=cfg(sid),T=totals(sid);
   const order=[1,2,3,4,5,6,0];
@@ -1833,13 +1858,14 @@ function viewSettings(){
     ${matsOpen?`<div class="srows">${CATALOG.map(c=>c.id?row(c.id,SUB(c.id).name):`<button class="srow" disabled><span>${esc(c.name)}</span><span class="soon">wkrótce</span></button>`).join("")}</div>
     <div class="slabel">Zbiory zadań</div>
     <div class="srows">${TASKSETS.map(t=>row(t.id,SUB(t.id).name,t.desc)).join("")}</div>`:""}</section>
+  ${autoCard()}
   <section class="card subj-${sid}"><h3 style="font-size:16px">Plan: ${esc(S.name)}</h3>
     <div class="dates"><label>Zaczynam od<input type="date" id="start" value="${s.start||iso(todayD())}"></label><label>Kończę do<input type="date" id="deadline" value="${s.deadline}"></label></div>
-    <div class="days">${order.map(d=>{const others=ACTIVE().filter(o=>o.id!==sid&&cfg(o.id).days.includes(d));
-      return `<button data-day="${d}" aria-pressed="${s.days.includes(d)}">${DSHORT[d]}${others.length?`<small>+${others.map(o=>ABBR[o.id]||o.id).join(",")}</small>`:""}</button>`}).join("")}</div>
+    ${AUTO()?`<p class="hint">Dni i godziny ustawia wspólny plan powyżej. Dziś ${esc(S.short)} dostaje ${fmtH(s.hpd)} dziennie.</p>`:`<div class="days">${order.map(d=>{const others=ACTIVE().filter(o=>o.id!==sid&&cfg(o.id).days.includes(d));
+      return `<button data-day="${d}" aria-pressed="${s.days.includes(d)}">${DSHORT[d]}${others.length?`<small>+${others.map(o=>ABBR[o.id]||o.id).join(",")}</small>`:""}</button>`}).join("")}</div>`}
     ${sid==="bio"?`<button class="srow" role="switch" aria-pressed="${state.mm!==false}" data-mm><span>Mini matura po każdym dziale<small>Po skończonym dziale masz w planie zadania maturalne z całego działu (3 h, przy małych działach 1,5 h).</small></span><span class="sw"></span></button>`:""}
-    <div class="row"><span>Godzin w dzień nauki</span>
-      <div class="stepper"><button data-hpd="-0.5" aria-label="Mniej">−</button><output class="num">${fmtH(s.hpd)}</output><button data-hpd="0.5" aria-label="Więcej">+</button></div></div>
+    ${AUTO()?"":`<div class="row"><span>Godzin w dzień nauki</span>
+      <div class="stepper"><button data-hpd="-0.5" aria-label="Mniej">−</button><output class="num">${fmtH(s.hpd)}</output><button data-hpd="0.5" aria-label="Więcej">+</button></div></div>`}
     <p class="hint">${studyDaysUntil(sid)} dni nauki do ${longDate(parse(s.deadline))}, do zrobienia ${fmtH(T.rem)}. Inny przedmiot ustawisz przyciskiem u góry.</p></section>
   ${extraSettings()}
   <section class="card"><div class="row"><h3 style="font-size:16px">Kopia zapasowa</h3><span class="sync" id="sync">${syncHtml()}</span></div>
@@ -1939,6 +1965,12 @@ document.addEventListener("click",async e=>{
   if(b.dataset.onbH){const[sid,dv]=b.dataset.onbH.split("|");const c=onb.set[sid];c.hpd=Math.min(12,Math.max(0.5,c.hpd+Number(dv)));renderOnboarding();return}
   if(b.hasAttribute("data-onb-finish")){onbFinish();return}
   if(b.dataset.uh){const{u}=findUnit(openUnit);state.hours[u.id]=Math.max(0.5,uHours(u)+Number(b.dataset.uh));refreezeToday();commit();return}
+  if(b.hasAttribute("data-auto")){if(!state.auto)state.auto={on:false,days:[1,2,3,4,5,6,0],hpd:4};state.auto.on=!state.auto.on;
+    if(state.auto.on){const u=new Set();ACTIVE().forEach(s=>state.settings[s.id].days.forEach(d=>u.add(d)));if(u.size)state.auto.days=[...u];state.auto.hpd=Math.max(2,Math.ceil(autoNeed()*2)/2)}
+    refreezeToday();commit();toast(state.auto.on?"Wspólny plan włączony":"Wróciłeś do osobnych ustawień przedmiotów");return}
+  if(b.dataset.aday){const d=+b.dataset.aday,a=state.auto;a.days=a.days.includes(d)?a.days.filter(x=>x!==d):[...a.days,d];if(!a.days.length)a.days=[d];refreezeToday();commit();return}
+  if(b.dataset.ahpd){const a=state.auto;a.hpd=Math.min(14,Math.max(.5,a.hpd+Number(b.dataset.ahpd)));refreezeToday();commit();return}
+  if(b.dataset.ahpdSet){state.auto.hpd=Number(b.dataset.ahpdSet);refreezeToday();commit();toast("Ustawione. Plan przeliczony.");return}
   if(b.dataset.hpd){const c=cfg(subj().id);c.hpd=Math.min(12,Math.max(0.5,c.hpd+Number(b.dataset.hpd)));refreezeToday();commit();return}
   if(b.dataset.day){const d=+b.dataset.day,c=cfg(subj().id);
     if(c.days.includes(d))c.days=c.days.filter(x=>x!==d);
@@ -1955,7 +1987,7 @@ document.addEventListener("click",async e=>{
   if(b.dataset.reset){if(b.dataset.reset==="ask")confirmReset=true;else if(b.dataset.reset==="yes"){const keep=state.settings,sub=state.subject,en=state.enabled;state=freshState();state.settings=keep;state.subject=sub;state.enabled=en;confirmReset=false;commit();toast("Wyczyszczono");return}else confirmReset=false;render();return}
 });
 document.addEventListener("input",e=>{const id=e.target.id;if(id==="exName")examDraft.name=e.target.value;if(id==="exPct")examDraft.pct=e.target.value;if(id==="exDate")examDraft.date=e.target.value});
-document.addEventListener("change",e=>{if(e.target.id==="calTime"&&e.target.value){state.calTime=e.target.value;commit();return}if(e.target.id==="onbDeadline"&&e.target.value){onb.deadline=e.target.value;return}if(e.target.id==="exDate"){examDraft.date=e.target.value;return}if(e.target.id==="start"&&e.target.value){cfg(subj().id).start=e.target.value<=iso(todayD())?"":e.target.value;refreezeToday();commit();return}if(e.target.id==="importFile"&&e.target.files&&e.target.files[0]){const fr=new FileReader();fr.onload=()=>importText(String(fr.result));fr.readAsText(e.target.files[0]);e.target.value="";return}if(e.target.id==="deadline"&&e.target.value){cfg(subj().id).deadline=e.target.value;commit()}});
+document.addEventListener("change",e=>{if(e.target.id==="calTime"&&e.target.value){state.calTime=e.target.value;commit();return}if(e.target.id==="onbDeadline"&&e.target.value){onb.deadline=e.target.value;return}if(e.target.id==="exDate"){examDraft.date=e.target.value;return}if(e.target.id==="start"&&e.target.value){state.settings[subj().id].start=e.target.value<=iso(todayD())?"":e.target.value;refreezeToday();commit();return}if(e.target.id==="importFile"&&e.target.files&&e.target.files[0]){const fr=new FileReader();fr.onload=()=>importText(String(fr.result));fr.readAsText(e.target.files[0]);e.target.value="";return}if(e.target.id==="deadline"&&e.target.value){state.settings[subj().id].deadline=e.target.value;commit()}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&openUnit)closeSheet()});
 /* ======================= INSTALACJA NA EKRANIE TELEFONU ======================= */
 const UA=navigator.userAgent||"";
